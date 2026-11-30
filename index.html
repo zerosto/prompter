@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Prompter">
+<meta name="theme-color" content="#000000">
+<title>Prompter PDF</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, studio-ready; nothing stands between the speaker and the words
+   IDEA: a teleprompter glass — black stage, bright words, one reading line
+   PICTURE: the prompter itself; the setup is one calm column that opens it
+   COLOUR and TYPE: warm paper / near-black, one "on air" red; Atkinson Hyperlegible
+   LAYOUT: setup centred column; stage full-screen with a bottom control bar */
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ee,#0f0f10);--ink:light-dark(#151413,#f1efe9);--mute:light-dark(#5f5b55,#a39f97);--line:light-dark(#d8d3ca,#2c2c2e);--card:light-dark(#fff,#19191b);--live:#ff4a2e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--live);outline-offset:2px}
+[hidden]{display:none!important}
+
+#setup{max-width:640px;margin:0 auto;padding:clamp(28px,6vw,64px) max(5vw,16px) 48px}
+h1{font-size:clamp(34px,6vw,48px);line-height:1.05;margin:0 0 8px;display:flex;align-items:center;gap:12px}
+h1 i{width:14px;height:14px;border-radius:50%;background:var(--live);display:inline-block;box-shadow:0 0 0 5px color-mix(in srgb,var(--live) 22%,transparent)}
+.lead{color:var(--mute);margin:0 0 28px;max-width:34em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,4vw,28px);display:grid;gap:20px}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:28px 16px;text-align:center;display:grid;gap:10px;justify-items:center;transition:border-color .2s,background .2s}
+#drop.over{border-color:var(--live);background:color-mix(in srgb,var(--live) 7%,transparent)}
+#drop input{position:absolute;opacity:0;width:1px;height:1px}
+.pick{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:999px;background:var(--ink);color:var(--bg);font-weight:700;cursor:pointer}
+#fname{font-weight:700;overflow-wrap:anywhere}
+#drop small{color:var(--mute);font-size:14px}
+fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}
+legend{font-weight:700;margin-bottom:8px}
+.seg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.seg label{border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;display:grid;gap:2px}
+.seg label:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.seg input{position:absolute;opacity:0}
+.seg b{font-size:16px}.seg span{font-size:14px;color:var(--mute)}
+details summary{cursor:pointer;font-weight:700;min-height:32px}
+textarea{width:100%;min-height:140px;margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:12px;background:transparent;font-size:16px;resize:vertical}
+#go{min-height:56px;border:0;border-radius:14px;background:var(--live);color:#fff;font-weight:700;font-size:18px}
+#go:disabled{opacity:.6}
+#msg{margin:0;color:var(--live);font-weight:700;min-height:1.2em}
+h2{font-size:20px;margin:36px 0 10px}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:0}
+.keys dt{white-space:nowrap}.keys dd{margin:0;color:var(--mute)}
+kbd{font:700 14px/1 inherit;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:4px 7px;background:var(--card)}
+.note{color:var(--mute);font-size:15px}
+
+#stage{position:fixed;inset:0;background:#000;color:#f4f1ea;overflow:hidden}
+#view{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#view.nocur{cursor:none}
+#flip.mirror{transform:scaleX(-1)}
+#content{will-change:transform;padding:35vh 0 65vh;padding:35dvh 0 65dvh}
+#content.text .w{transition:opacity .25s}#content.text .w.done{opacity:.38}
+#toast{position:absolute;top:18px;left:50%;transform:translateX(-50%);max-width:min(92vw,560px);background:#1b1b1d;border:1px solid var(--live);border-radius:12px;padding:12px 16px;font-size:16px;text-align:center;z-index:2}
+#voice[aria-pressed=true]{background:var(--live)!important;border-color:var(--live)!important;color:#fff!important}
+#content.pdf img{display:block;width:var(--w,100%);margin:0 auto 14px;pointer-events:none}
+#content.pdf.inv img{filter:invert(1) hue-rotate(180deg)}
+#content.text p{font-size:var(--fs,56px);line-height:1.32;font-weight:700;margin:0 0 .7em;padding:0 7vw;overflow-wrap:break-word}
+#mark{position:absolute;left:0;right:0;top:35%;height:0;pointer-events:none}
+#mark::before,#mark::after{content:"";position:absolute;top:-12px;border:12px solid transparent}
+#mark::before{left:0;border-left:16px solid var(--live)}
+#mark::after{right:0;border-right:16px solid var(--live)}
+#prog{position:absolute;top:0;left:0;height:3px;background:var(--live);width:0}
+#count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(40vw,300px);font-weight:700;color:var(--live);pointer-events:none;text-shadow:0 0 40px #000}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:28px max(3vw,12px) max(14px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#000 40%);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;transition:opacity .35s}
+#bar.hide{opacity:0;pointer-events:none}
+#bar button{min-height:46px;min-width:46px;padding:0 16px;border-radius:12px;border:1px solid #3a3a3d;background:#1b1b1d;color:#f4f1ea;font-weight:700}
+#bar button[aria-pressed=true]{background:#f4f1ea;color:#000}
+#play{background:var(--live)!important;border-color:var(--live)!important;color:#fff!important;min-width:120px!important}
+.grp{display:flex;align-items:center;gap:6px;background:#141416;border:1px solid #2a2a2d;border-radius:14px;padding:4px 6px 4px 12px}
+.grp label{font-size:14px;color:#a9a59d;white-space:nowrap}
+.grp output{font-weight:700;min-width:2.6em;text-align:center}
+.grp button{min-height:38px!important;min-width:38px!important;padding:0 8px!important}
+input[type=range]{width:120px;accent-color:var(--live)}
+@media(max-width:600px){#bar{gap:6px}#bar button{padding:0 10px}input[type=range]{width:90px}}
+@media(prefers-reduced-motion:reduce){#bar{transition:none}}
+</style>
+</head>
+<body>
+
+<main id="setup">
+  <h1><i></i>Prompter</h1>
+  <p class="lead">Wczytaj swój PDF, ustaw tempo i czytaj, a tekst przewija się sam. Nie musisz trzymać myszki.</p>
+
+  <div class="card">
+    <label id="drop">
+      <input id="file" type="file" accept="application/pdf,.pdf">
+      <span class="pick">Wybierz PDF</span>
+      <span id="fname"></span>
+      <small>albo przeciągnij plik tutaj (Mac)</small>
+    </label>
+
+    <fieldset>
+      <legend>Jak pokazać PDF</legend>
+      <div class="seg">
+        <label><input type="radio" name="mode" value="pdf"><b>Strony jak w pliku</b><span>Wygląda dokładnie tak jak PDF</span></label>
+        <label><input type="radio" name="mode" value="text"><b>Sam tekst, duży</b><span>Czytelniej z daleka. Tylko w tym trybie tekst może iść za Twoim głosem</span></label>
+      </div>
+    </fieldset>
+
+    <details>
+      <summary>…albo wklej tekst zamiast PDF</summary>
+      <textarea id="paste" placeholder="Wklej tutaj skrypt. Każda nowa linia to nowy akapit."></textarea>
+    </details>
+
+    <button id="go">Otwórz prompter</button>
+    <p id="msg" role="status"></p>
+  </div>
+
+  <h2>Sterowanie bez myszki</h2>
+  <dl class="keys">
+    <dt>Śledź głos</dt><dd>tekst przesuwa się w tempie Twojego czytania. Jak się pomylisz, poczeka. Działa w trybie „Sam tekst”. Przy pierwszym razie zezwól na mikrofon</dd>
+    <dt>Dotknij ekranu</dt><dd>start / pauza (na iPadzie)</dd>
+    <dt>Przeciągnij palcem</dt><dd>przesuń tekst w górę lub w dół</dd>
+    <dt><kbd>Spacja</kbd></dt><dd>start / pauza</dd>
+    <dt><kbd>→</kbd> <kbd>+</kbd> / <kbd>←</kbd> <kbd>−</kbd></dt><dd>szybciej / wolniej</dd>
+    <dt><kbd>↓</kbd> / <kbd>↑</kbd></dt><dd>przeskocz kawałek do przodu / cofnij</dd>
+    <dt><kbd>Home</kbd></dt><dd>od początku</dd>
+    <dt><kbd>M</kbd> / <kbd>F</kbd></dt><dd>lustro / pełny ekran</dd>
+  </dl>
+  <p class="note">Tempo, wielkość i tryb zapamiętują się w tej przeglądarce. Czerwone strzałki po bokach to linia czytania, więc trzymaj wzrok na tej wysokości.</p>
+</main>
+
+<section id="stage" hidden>
+  <div id="view">
+    <div id="flip"><div id="content"></div></div>
+    <div id="mark"></div>
+    <div id="prog"></div>
+    <div id="count" hidden></div>
+    <div id="toast" role="status" hidden></div>
+  </div>
+  <div id="bar">
+    <button id="back">Wróć</button>
+    <button id="play">Start</button>
+    <button id="voice" aria-pressed="false">Śledź głos</button>
+    <div class="grp"><label for="spd">Tempo</label><button id="slow" aria-label="Wolniej">−</button><output id="spdv">60</output><button id="fast" aria-label="Szybciej">+</button></div>
+    <div class="grp"><label for="size" id="sizel">Rozmiar</label><input id="size" type="range"></div>
+    <button id="mir" aria-pressed="false">Lustro</button>
+    <button id="inv" aria-pressed="false">Ciemne strony</button>
+    <button id="top">Od początku</button>
+    <button id="fs">Pełny ekran</button>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const S = {mode:'pdf', speed:60, sizePdf:100, sizeText:56, mirror:false, invert:false};
+try { Object.assign(S, JSON.parse(localStorage.getItem('prompter-v1') || '{}')); } catch(e) {}
+const save = () => { try { localStorage.setItem('prompter-v1', JSON.stringify(S)); } catch(e) {} };
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+
+const setup=$('setup'), stage=$('stage'), view=$('view'), content=$('content'), flip=$('flip'), bar=$('bar');
+let file=null, cur='pdf', urls=[], pos=0, playing=false, counting=0, started=false, last=0, hideT=0, lock=null;
+
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+/* ---------- setup ---------- */
+const msg=$('msg'), go=$('go'), paste=$('paste'), drop=$('drop');
+function setFile(f){
+  if (!f) return;
+  if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) { msg.textContent = 'To nie jest plik PDF.'; return; }
+  file = f; $('fname').textContent = f.name; msg.textContent = '';
+}
+$('file').onchange = e => setFile(e.target.files[0]);
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); setFile(e.dataTransfer.files[0]); };
+document.querySelectorAll('input[name=mode]').forEach(r => {
+  r.checked = r.value === S.mode;
+  r.onchange = () => { S.mode = r.value; save(); };
+});
+
+go.onclick = async () => {
+  msg.textContent = '';
+  const pasted = paste.value.trim();
+  if (!file && !pasted) { msg.textContent = 'Wybierz plik PDF albo wklej tekst.'; return; }
+  go.disabled = true; go.textContent = 'Wczytuję…';
+  try {
+    if (file) {
+      if (!window.pdfjsLib) throw new Error('brak połączenia z internetem przy pierwszym otwarciu');
+      const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+      if (S.mode === 'text') {
+        const t = await extract(pdf);
+        if (t.length < 20) { msg.textContent = 'W tym PDF nie ma tekstu do odczytania (pewnie to skan). Wybierz „Strony jak w pliku”.'; return; }
+        renderText(t);
+      } else await renderPages(pdf);
+    } else renderText(pasted.split(/\n+/));
+    openStage();
+  } catch(e) { msg.textContent = 'Nie udało się otworzyć: ' + e.message; }
+  finally { go.disabled = false; go.textContent = 'Otwórz prompter'; }
+};
+
+async function renderPages(pdf){
+  urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  const frag = document.createDocumentFragment(), n = pdf.numPages;
+  for (let i = 1; i <= n; i++) {
+    go.textContent = `Wczytuję stronę ${i} z ${n}…`;
+    const page = await pdf.getPage(i);
+    const vp = page.getViewport({scale: 1500 / page.getViewport({scale:1}).width});
+    const c = document.createElement('canvas');
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    await page.render({canvasContext: c.getContext('2d'), viewport: vp}).promise;
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .9));
+    c.width = c.height = 0;
+    const img = new Image(), u = URL.createObjectURL(blob);
+    urls.push(u); img.src = u; img.alt = 'Strona ' + i;
+    frag.append(img);
+  }
+  cur = 'pdf'; content.className = 'pdf'; content.replaceChildren(frag);
+}
+
+async function extract(pdf){
+  const lines = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const tc = await (await pdf.getPage(i)).getTextContent();
+    let l = '';
+    for (const it of tc.items) { l += it.str; if (it.hasEOL) { lines.push(l); l = ''; } }
+    lines.push(l, '');
+  }
+  const max = Math.max(...lines.map(l => l.trim().length), 1), paras = [];
+  let p = '';
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t) { if (p) paras.push(p); p = ''; continue; }
+    if (/[a-ząćęłńóśźż]-$/i.test(p) && /^[a-ząćęłńóśźż]/.test(t)) p = p.slice(0, -1) + t;
+    else p += (p ? ' ' : '') + t;
+    if (t.length < max * .6 && /[.!?:…"”)]$/.test(t)) { paras.push(p); p = ''; }
+  }
+  if (p) paras.push(p);
+  return paras;
+}
+
+const norm = s => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+let words = [], wi = 0, shown = 0;
+function renderText(paras){
+  cur = 'text'; content.className = 'text'; let n = 0;
+  content.innerHTML = paras.map(p => `<p>${p.split(/\s+/).filter(Boolean).map(w => `<span class="w">${esc(w)}</span>`).join(' ')}</p>`).join('');
+  words = [...content.querySelectorAll('.w')].map(el => ({el, k: norm(el.textContent)}));
+  wi = 0; shown = 0;
+}
+
+/* ---------- stage ---------- */
+const sizeIn=$('size');
+function look(){
+  content.style.setProperty('--fs', S.sizeText + 'px');
+  content.style.setProperty('--w', S.sizePdf + '%');
+  content.classList.toggle('inv', S.invert && cur === 'pdf');
+  flip.classList.toggle('mirror', S.mirror);
+  $('mir').setAttribute('aria-pressed', S.mirror);
+  $('inv').setAttribute('aria-pressed', S.invert);
+  $('inv').hidden = cur !== 'pdf';
+  $('voice').hidden = cur !== 'text';
+  $('spdv').textContent = S.speed;
+  if (cur === 'pdf') { sizeIn.min = 40; sizeIn.max = 100; sizeIn.value = S.sizePdf; $('sizel').textContent = 'Szerokość'; }
+  else { sizeIn.min = 24; sizeIn.max = 140; sizeIn.value = S.sizeText; $('sizel').textContent = 'Litery'; }
+}
+sizeIn.oninput = () => { const a = maxPos() ? pos / maxPos() : 0; cur === 'pdf' ? S.sizePdf = +sizeIn.value : S.sizeText = +sizeIn.value; look(); pos = a * maxPos(); save(); };
+
+function openStage(){
+  setup.hidden = true; stage.hidden = false;
+  pos = 0; playing = false; started = false; look(); setPlay(); showBar();
+}
+function closeStage(){ voiceStop(); pause(); stage.hidden = true; setup.hidden = false; exitFs(); }
+
+const maxPos = () => Math.max(0, content.offsetHeight - view.clientHeight);
+function frame(t){
+  const dt = Math.min(.1, (t - last) / 1000 || 0);
+  if (voiceOn && target !== null && !down) pos += (target - pos) * Math.min(1, dt * 5);
+  if (playing) {
+    pos += S.speed * dt;
+    if (pos >= maxPos()) { pos = maxPos(); pause(); }
+  }
+  last = t;
+  if (!stage.hidden) {
+    pos = clamp(pos, 0, maxPos());
+    content.style.transform = `translate3d(0,${-pos}px,0)`;
+    $('prog').style.width = (maxPos() ? pos / maxPos() * 100 : 0) + '%';
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function setPlay(){ $('play').textContent = playing || counting ? 'Pauza' : (started ? 'Wznów' : 'Start'); }
+function play(){
+  wake();
+  if (!started) {
+    const id = ++counting, c = $('count'); let n = 3;
+    c.hidden = false; c.textContent = n;
+    const tick = () => {
+      if (counting !== id) return;
+      if (--n > 0) { c.textContent = n; setTimeout(tick, 800); }
+      else { c.hidden = true; counting = 0; started = true; playing = true; setPlay(); hideSoon(); }
+    };
+    setTimeout(tick, 800);
+  } else playing = true;
+  setPlay(); hideSoon();
+}
+function pause(){ playing = false; if (counting) { counting = 0; $('count').hidden = true; } setPlay(); showBar(); }
+const toggle = () => voiceOn ? voiceStop() : (playing || counting) ? pause() : play();
+
+function showBar(){ clearTimeout(hideT); bar.classList.remove('hide'); view.classList.remove('nocur'); if (playing || counting || voiceOn) hideSoon(); }
+function hideSoon(){ clearTimeout(hideT); hideT = setTimeout(() => { if (playing || counting || voiceOn) { bar.classList.add('hide'); view.classList.add('nocur'); } }, 2200); }
+
+function speed(up){
+  const s = up ? Math.max(S.speed + 1, Math.round(S.speed * 1.1)) : Math.min(S.speed - 1, Math.round(S.speed / 1.1));
+  S.speed = clamp(s, 5, 500); $('spdv').textContent = S.speed; save();
+}
+const jump = d => { pos = clamp(pos + d * view.clientHeight * .25, 0, maxPos()); };
+
+$('play').onclick = () => { voiceStop(); toggle(); };
+$('back').onclick = closeStage;
+$('slow').onclick = () => speed(false);
+$('fast').onclick = () => speed(true);
+$('mir').onclick = () => { S.mirror = !S.mirror; look(); save(); };
+$('inv').onclick = () => { S.invert = !S.invert; look(); save(); };
+$('top').onclick = () => { pos = 0; pause(); started = false; setPlay(); if (words.length) { wi = 0; paint(); } target = voiceOn ? 0 : null; };
+
+/* follow the voice */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, voiceOn = false, target = null, toastT = 0;
+function toast(t, ms = 6000){ const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, ms); }
+const lineY = () => pos + view.clientHeight * .35;
+function atLine(){ const y = lineY() - 10; const i = words.findIndex(w => w.el.offsetTop >= y); return i < 0 ? words.length - 1 : i; }
+function paint(){
+  for (let i = Math.min(shown, wi); i < Math.max(shown, wi); i++) words[i]?.el.classList.toggle('done', i < wi);
+  shown = wi;
+}
+function follow(t){
+  const heard = t.split(/\s+/).map(norm).filter(Boolean).slice(-6);
+  for (let x = 0; x < heard.length; x++) {
+    const h = heard[x], nx = heard[x + 1], end = Math.min(words.length, wi + 20);
+    for (let j = wi; j < end; j++) {
+      if (words[j].k !== h) continue;
+      const near = j === wi || (j - wi <= 2 && h.length >= 3);
+      const pair = nx && words[j + 1] && words[j + 1].k === nx;
+      if (near || pair) { wi = j + 1; break; }
+    }
+  }
+  paint();
+  const w = words[Math.min(wi, words.length - 1)];
+  if (w) target = Math.max(0, w.el.offsetTop - view.clientHeight * .35);
+}
+function setVoice(){ $('voice').setAttribute('aria-pressed', voiceOn); $('voice').textContent = voiceOn ? 'Słucham…' : 'Śledź głos'; }
+function voiceStart(){
+  if (!SR) { toast('Ta przeglądarka nie obsługuje rozpoznawania mowy. Użyj Safari na iPadzie albo Chrome na Macu.'); return; }
+  pause(); started = true; setPlay();
+  wi = atLine(); paint(); target = null;
+  rec = new SR(); rec.lang = 'pl-PL'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => { let t = ''; for (let i = e.resultIndex; i < e.results.length; i++) t += ' ' + e.results[i][0].transcript; follow(t); };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
+      voiceStop();
+      toast(e.error === 'service-not-allowed' ? 'Rozpoznawanie mowy jest wyłączone. Na iPadzie włącz Ustawienia → Ogólne → Klawiatura → Dyktowanie.' : 'Nie mam dostępu do mikrofonu. Zezwól na mikrofon dla tej strony (na iPadzie: Ustawienia → Aplikacje → Safari → Mikrofon).', 9000);
+    }
+  };
+  rec.onend = () => { if (voiceOn) setTimeout(() => { if (voiceOn && rec) { try { rec.start(); } catch(e) {} } }, 120); };
+  try { rec.start(); voiceOn = true; wake(); toast('Czytaj, a tekst pójdzie za Tobą. Spacja albo dotknięcie ekranu zatrzymuje.', 3500); }
+  catch(e) { toast('Nie udało się włączyć mikrofonu: ' + e.message); }
+  setVoice(); hideSoon();
+}
+function voiceStop(){ voiceOn = false; target = null; try { rec && rec.stop(); } catch(e) {} rec = null; setVoice(); showBar(); }
+$('voice').onclick = () => voiceOn ? voiceStop() : voiceStart();
+
+/* fullscreen */
+const de = document.documentElement;
+const canFs = !!(de.requestFullscreen || de.webkitRequestFullscreen);
+const isFs = () => document.fullscreenElement || document.webkitFullscreenElement;
+function fs(){
+  try {
+    if (isFs()) exitFs();
+    else (de.requestFullscreen || de.webkitRequestFullscreen).call(de)?.catch?.(() => { $('fs').hidden = true; });
+  } catch(e) { $('fs').hidden = true; }
+}
+function exitFs(){ try { if (isFs()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch(e) {} }
+$('fs').hidden = !canFs; $('fs').onclick = fs;
+
+/* keep the screen awake while reading */
+async function wake(){
+  try { if ('wakeLock' in navigator && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => lock = null); } } catch(e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !stage.hidden) wake(); else if (playing) pause(); });
+
+/* touch / mouse on the text */
+let down = null;
+view.addEventListener('pointerdown', e => { down = {y: e.clientY, p: pos, moved: false}; view.setPointerCapture(e.pointerId); showBar(); });
+view.addEventListener('pointermove', e => {
+  if (!down) { showBar(); return; }
+  const dy = e.clientY - down.y;
+  if (Math.abs(dy) > 8) down.moved = true;
+  if (down.moved) pos = clamp(down.p - dy, 0, maxPos());
+});
+view.addEventListener('pointerup', () => { if (down && !down.moved) toggle(); else if (down && voiceOn) { wi = atLine(); paint(); target = null; } down = null; });
+view.addEventListener('pointercancel', () => { down = null; });
+view.addEventListener('wheel', e => { e.preventDefault(); pos = clamp(pos + e.deltaY, 0, maxPos()); }, {passive: false});
+
+/* keyboard, incl. Bluetooth keyboards and page-turner pedals */
+document.addEventListener('keydown', e => {
+  if (stage.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key; let hit = true;
+  if (k === ' ' || k === 'Enter' || k === 'k') toggle();
+  else if (k === 'ArrowRight' || k === '+' || k === '=') speed(true);
+  else if (k === 'ArrowLeft' || k === '-' || k === '_') speed(false);
+  else if (k === 'ArrowDown' || k === 'PageDown') jump(1);
+  else if (k === 'ArrowUp' || k === 'PageUp') jump(-1);
+  else if (k === 'Home') $('top').onclick();
+  else if (k === 'm' || k === 'M') $('mir').onclick();
+  else if (k === 'f' || k === 'F') fs();
+  else if (k === 'v' || k === 'V') { if (cur === 'text') $('voice').onclick(); }
+  else if (k === 'Escape') { voiceOn ? voiceStop() : playing || counting ? pause() : closeStage(); }
+  else hit = false;
+  if (hit) { e.preventDefault(); if (!playing) showBar(); }
+});
+}
+</script>
+</body>
+</html>
